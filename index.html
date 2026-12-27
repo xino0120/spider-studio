@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蛛迹 · 网页采集器</title>
+<style>
+:root{color-scheme:dark;font:16px/1.55 system-ui;background:#090a0b;color:#f3f1f1;--red:#ef2235;--line:#382023;--muted:#c6b9bc}
+*{box-sizing:border-box}
+main{max-width:960px;margin:auto;padding:clamp(16px,5vw,60px)}
+header{position:relative;isolation:isolate;overflow:hidden;min-height:188px;padding:clamp(24px,5vw,40px);border:1px solid var(--line);border-radius:15px;background:#101011}
+header::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.55;background:linear-gradient(110deg,#101011 28%,transparent 75%),repeating-linear-gradient(90deg,transparent 0 33px,#3b191f 34px 35px),repeating-linear-gradient(0deg,transparent 0 33px,#3b191f 34px 35px)}
+header::after{content:"";position:absolute;left:0;bottom:0;width:85px;height:2px;background:var(--red)}
+h1{font-size:clamp(2.7rem,8vw,4.7rem);line-height:1.05;letter-spacing:.12em;margin:0}
+header p{color:var(--muted);max-width:62%;margin:14px 0 0}
+.spider{position:absolute;width:clamp(112px,34vw,248px);height:auto;right:4%;top:50%;transform:translateY(-50%);}
+header{min-height:clamp(188px,26vw,238px);background:#100e10}
+header p{max-width:54%}
+header::before{opacity:.65;background:linear-gradient(95deg,#100e10 24%,transparent 75%),repeating-linear-gradient(90deg,transparent 0 31px,#42212a 32px 33px),repeating-linear-gradient(0deg,transparent 0 31px,#42212a 32px 33px)}
+@media(max-width:480px){header{padding:20px 14px}.spider{right:1%}header p{font-size:.86rem;max-width:52%}}
+form,section{margin-top:16px;background:#111113;border:1px solid #302427;padding:clamp(16px,3vw,24px);border-radius:13px}
+label{display:block;margin:0 0 12px}
+input,select,button{font:inherit;color:inherit}
+input:not([type=checkbox]),select{display:block;width:100%;padding:9px 12px;border:1px solid #543034;border-radius:7px;background:#0b0b0d}
+input,button,select{accent-color:var(--red)}
+button{border:1px solid #5f3036;border-radius:7px;padding:8px 13px;background:#171215;cursor:pointer;margin:5px 5px 0 0}
+button[type=submit]{background:#b91929;border-color:#ee3a4a;font-weight:650}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.options{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:8px 16px}
+.preview{display:flex;align-items:center;gap:8px;min-height:41px;color:var(--muted)}
+.speed select{min-width:145px}
+h2{font-size:1.2rem;margin:0}li{padding:9px;border-bottom:1px solid #362528;overflow-wrap:anywhere}#status{color:#f0b8bc;overflow-wrap:anywhere}#matches{padding-left:22px}summary{cursor:pointer;color:#d7c9cc}
+html[data-theme=tide]{--red:#21cbbf;--line:#235854;--surface:#0d2426}
+html[data-theme=orbit]{--red:#bc9aff;--line:#56476f;--surface:#191524}
+html[data-theme]:not([data-theme=scarlet]) :is(header,form,section){background-color:var(--surface);border-color:var(--line)}
+html[data-theme]:not([data-theme=scarlet]) header::before{background:repeating-linear-gradient(90deg,transparent 0 32px,var(--line) 33px 34px)}
+html[data-theme]:not([data-theme=scarlet]) button[type=submit]{background:var(--red);color:#101010;border-color:var(--red)}
+</style>
+<main>
+<header id="hero"><h1>蛛迹</h1><p>给蜘蛛一个网址和关键词，带回匹配的网页片段。</p>
+<svg class="spider" aria-hidden="true"></svg></header>
+<form id="form">
+<label>公开网页地址<input id="url" type="url" maxlength="2000" required placeholder="https://example.org/"></label>
+<label>关键词<input id="keyword" maxlength="80" required placeholder="例如 Light"></label>
+<div class="options">
+<label class="preview"><input id="preview" type="checkbox" checked> 打开原网页，观看蜘蛛爬动</label>
+<label>蜘蛛主题<select id="theme"><option value="scarlet">赤脉 · 经典红黑</option><option value="tide">潮汐 · 青绿流线</option><option value="orbit">星轨 · 雾紫星芒</option></select></label>
+<label class="speed">爬行速度
+  <select id="speed"><option value="0.6">0.6× 慢速</option><option value="1" selected>1× 标准</option><option value="1.5">1.5× 快速</option><option value="2">2× 极速</option></select>
+</label>
+</div>
+<button type="submit" id="run">开始采集</button><button type="button" id="stop" disabled>停止采集</button><button type="button" id="books">填入练习网站</button><button type="button" id="demo">运行离线示例</button>
+</form>
+<section><h2>采集结果</h2><p id="status" role="status">等待输入。</p><button id="save" disabled>下载 JSON</button><ol id="matches"></ol>
+<details><summary>它能采集什么？</summary><p>每次检查一个公开 HTML 页面，在标题、段落、列表和表格等元素里匹配关键词。图片、PDF、登录内容和浏览器运行脚本后才加载的内容可能无法读取。</p></details></section>
+</main>
+<script src="spider.js"></script>
+<script>
+const themeControl=document.getElementById('theme');
+try {themeControl.value=localStorage.getItem('spider-theme') || 'scarlet';} catch {}
+if(!themeControl.value) themeControl.value='scarlet';
+function renderTheme(){
+  document.documentElement.dataset.theme=themeControl.value;
+  createSpiderRig(document.querySelector('#hero .spider'),themeControl.value).draw();
+}
+themeControl.onchange=()=>{
+  renderTheme();
+  try { localStorage.setItem('spider-theme',themeControl.value); } catch {}
+};
+renderTheme();
+const $ = id => document.getElementById(id);
+let result;
+let activeId;
+for (const [id, handler] of Object.entries({
+  books: () => { $('url').value = 'https://books.toscrape.com/'; $('keyword').value = 'Light'; },
+  demo: () => collect('demo','Python'),
+  save: () => {
+    const file = URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'}));
+    const link = document.createElement('a'); link.href=file; link.download='spider-results.json'; link.click();
+    setTimeout(() => URL.revokeObjectURL(file),1000);
+  }
+})) $(id).onclick = handler;
+$('form').onsubmit = event => { event.preventDefault(); collect($('url').value,$('keyword').value); };
+$('preview').onchange=()=>{ $('speed').disabled=!$('preview').checked; };
+$('stop').onclick = async () => {
+  const id=activeId, at=Date.now();
+  $('stop').disabled=true;
+  $('status').textContent='正在停止，保留已采集的片段…';
+  try {
+    const stop=async()=>fetch('/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,at})});
+    const response=await stop();
+    if(!(await response.json()).accepted && activeId===id){
+      await new Promise(resolve=>setTimeout(resolve,100));
+      if(activeId===id && !(await (await stop()).json()).accepted) throw new Error('无法确认停止');
+    }
+  } catch {
+    if(activeId===id){
+      $('status').textContent='无法传达停止指令，请使用原网页右上角的停止按钮。';
+      $('stop').disabled=false;
+    }
+  }
+};
+async function collect(url, keyword) {
+  $('matches').replaceChildren();
+  $('save').disabled = true;
+  for(const id of ['run','books','demo']) $(id).disabled = true;
+  const preview=url!=='demo' && $('preview').checked;
+  const speed=Number($('speed').value);
+  const id=crypto.randomUUID();
+  activeId=id;
+  $('stop').disabled=!preview;
+  $('preview').disabled=true;
+  $('speed').disabled=true;
+  themeControl.disabled=true;
+  $('status').textContent=preview?'正在打开原网页，采集完成或停止后显示结果…':'正在检查访问规则并读取页面…';
+  try {
+    const reply=await fetch('/collect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,keyword,preview,id,speed,theme:themeControl.value})});
+    const payload=await reply.json();
+    if(!reply.ok) throw new Error(payload.error);
+    result=payload;
+    $('status').textContent=[result.title,result.url,`${result.stopped?'已停止，保留':'匹配'} ${result.results.length} 条`].filter(Boolean).join(' · ');
+    for(const item of result.results){
+      const row=document.createElement('li');
+      row.textContent=item.text;
+      $('matches').append(row);
+    }
+    $('save').disabled=false;
+  } catch(error) { $('status').textContent=error.message; }
+  finally {
+    activeId=undefined;
+    themeControl.disabled=false;
+    $('stop').disabled=true;
+    $('preview').disabled=false;
+    $('speed').disabled=!$('preview').checked;
+    for(const id of ['run','books','demo']) $(id).disabled=false;
+  }
+}
+</script>
+</html>
